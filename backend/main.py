@@ -24,7 +24,10 @@ from jewelry_inpaint_processor import JewelryInpaintProcessor
 app = FastAPI(
     title="Jewelry Try-On API",
     description="API for jewelry try-on system with image upload and processing",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json"
 )
 
 # Add CORS middleware
@@ -53,24 +56,24 @@ os.makedirs("images/jewel", exist_ok=True)
 os.makedirs("finaloutput", exist_ok=True)
 os.makedirs("enhanced_results", exist_ok=True)
 
-@app.get("/")
+@app.get("/api/")
 async def root():
     """Root endpoint with API information"""
     return {
         "message": "Jewelry Try-On API",
         "version": "1.0.0",
         "endpoints": {
-            "upload_user_image": "POST /upload/user",
-            "upload_jewel_image": "POST /upload/jewel", 
-            "process_jewelry": "POST /process",
-            "process_jewelry_inpaint": "POST /process-inpaint",
-            "list_user_images": "GET /images/user",
-            "list_jewel_images": "GET /images/jewel",
-            "list_results": "GET /results"
+            "upload_user_image": "POST /api/upload/user",
+            "upload_jewel_image": "POST /api/upload/jewel", 
+            "process_jewelry": "POST /api/process",
+            "process_jewelry_inpaint": "POST /api/process-inpaint",
+            "list_user_images": "GET /api/images/user",
+            "list_jewel_images": "GET /api/images/jewel",
+            "list_results": "GET /api/results"
         }
     }
 
-@app.post("/upload/user")
+@app.post("/api/upload/user")
 async def upload_user_image(file: UploadFile = File(...)):
     """
     Upload user image to images/user directory
@@ -118,7 +121,7 @@ async def upload_user_image(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Upload failed: {str(e)}")
 
-@app.post("/upload/jewel")
+@app.post("/api/upload/jewel")
 async def upload_jewel_image(file: UploadFile = File(...)):
     """
     Upload jewel image to images/jewel directory
@@ -166,7 +169,7 @@ async def upload_jewel_image(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Upload failed: {str(e)}")
 
-@app.post("/process")
+@app.post("/api/process")
 async def process_jewelry(
     user_image: UploadFile = File(..., description="User image file"),
     jewel_image: UploadFile = File(..., description="Jewel image file"),
@@ -281,12 +284,12 @@ async def process_jewelry(
                 "original_result": {
                     "filename": output_filename,
                     "path": output_path,
-                    "url": f"/download/{output_filename}"
+                    "url": f"/api/download/{output_filename}"
                 },
                 "enhanced_result": {
                     "filename": enhanced_filename,
                     "path": enhanced_path,
-                    "url": f"/download/{enhanced_filename}"
+                    "url": f"/api/download/{enhanced_filename}"
                 }
             },
             "placement_info": placement_info,
@@ -315,7 +318,7 @@ async def process_jewelry(
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Processing failed: {str(e)}")
 
-@app.post("/process-inpaint")
+@app.post("/api/process-inpaint")
 async def process_jewelry_with_inpainting(
     user_image: UploadFile = File(..., description="User image file"),
     jewel_image: UploadFile = File(..., description="Jewel image file"),
@@ -449,12 +452,12 @@ async def process_jewelry_with_inpainting(
                 "original_result": {
                     "filename": output_filename,
                     "path": output_path,
-                    "url": f"/download/{output_filename}"
+                    "url": f"/api/download/{output_filename}"
                 },
                 "inpaint_enhanced_result": {
                     "filename": enhanced_filename,
                     "path": enhanced_path,
-                    "url": f"/download/{enhanced_filename}"
+                    "url": f"/api/download/{enhanced_filename}"
                 }
             },
             "placement_info": placement_info,
@@ -483,7 +486,7 @@ async def process_jewelry_with_inpainting(
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Inpainting processing failed: {str(e)}")
 
-@app.get("/images/user")
+@app.get("/api/images/user")
 async def list_user_images():
     """List all uploaded user images"""
     try:
@@ -499,7 +502,7 @@ async def list_user_images():
                 images.append({
                     "filename": filename,
                     "size": file_size,
-                    "url": f"/download/{filename}"
+                    "url": f"/api/download/{filename}"
                 })
         
         return {"images": images}
@@ -507,7 +510,7 @@ async def list_user_images():
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to list user images: {str(e)}")
 
-@app.get("/images/jewel")
+@app.get("/api/images/jewel")
 async def list_jewel_images():
     """List all uploaded jewel images"""
     try:
@@ -523,7 +526,7 @@ async def list_jewel_images():
                 images.append({
                     "filename": filename,
                     "size": file_size,
-                    "url": f"/download/{filename}"
+                    "url": f"/api/download/{filename}"
                 })
         
         return {"images": images}
@@ -531,7 +534,7 @@ async def list_jewel_images():
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to list jewel images: {str(e)}")
 
-@app.get("/results")
+@app.get("/api/results")
 async def list_results():
     """List all processing results"""
     try:
@@ -548,7 +551,7 @@ async def list_results():
                         "filename": filename,
                         "type": "original",
                         "size": file_size,
-                        "url": f"/download/{filename}"
+                        "url": f"/api/download/{filename}"
                     })
         
         # List enhanced results
@@ -562,7 +565,7 @@ async def list_results():
                         "filename": filename,
                         "type": "enhanced",
                         "size": file_size,
-                        "url": f"/download/{filename}"
+                        "url": f"/api/download/{filename}"
                     })
         
         return {"results": results}
@@ -570,7 +573,7 @@ async def list_results():
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to list results: {str(e)}")
 
-@app.get("/download/{filename}")
+@app.get("/api/download/{filename}")
 async def download_file(filename: str):
     """Download a file by filename"""
     try:
@@ -593,7 +596,7 @@ async def download_file(filename: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Download failed: {str(e)}")
 
-@app.get("/supported-jewelry-types")
+@app.get("/api/supported-jewelry-types")
 async def get_supported_jewelry_types():
     """Get list of supported jewelry types"""
     return {
@@ -609,7 +612,7 @@ async def get_supported_jewelry_types():
         }
     }
 
-@app.delete("/cleanup")
+@app.delete("/api/cleanup")
 async def cleanup_files():
     """Clean up all uploaded files and results (for testing)"""
     try:
@@ -631,13 +634,5 @@ async def cleanup_files():
 if __name__ == "__main__":
     import uvicorn
     print("Starting Jewelry Try-On API...")
-    print("API Documentation: http://localhost:8000/docs")
-    print("Available endpoints:")
-    print("  POST /upload/user - Upload user image")
-    print("  POST /upload/jewel - Upload jewel image")
-    print("  POST /process - Process jewelry try-on")
-    print("  GET /images/user - List user images")
-    print("  GET /images/jewel - List jewel images")
-    print("  GET /results - List processing results")
-    print("  GET /download/{filename} - Download file")
+    print("API Documentation: http://localhost:8000/api/docs")
     uvicorn.run(app, host="0.0.0.0", port=8000)

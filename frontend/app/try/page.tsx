@@ -1,10 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import React, { useState, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { ArrowLeft, Upload, Download, Sparkles } from "lucide-react"
+import { ArrowLeft, Upload, Download, Sparkles, Loader2, X, Check } from "lucide-react"
 import { useRouter } from "next/navigation"
+import { useToast } from "@/hooks/use-toast"
+import { apiService, type ProcessingResult } from "@/lib/api"
 
 interface JewelryItem {
   id: string
@@ -13,43 +15,205 @@ interface JewelryItem {
   title: string
 }
 
+interface SelectedImages {
+  userImage: File | null
+  jewelryImage: File | null
+  jewelryType: string
+}
+
 export default function TryPage() {
   const router = useRouter()
-  const [selectedImage, setSelectedImage] = useState<JewelryItem | null>(null)
+  const { toast } = useToast()
+  
+  // State management for image selection and processing
+  const [selectedImages, setSelectedImages] = useState<SelectedImages>({
+    userImage: null,
+    jewelryImage: null,
+    jewelryType: 'earring'
+  })
+  const [isProcessing, setIsProcessing] = useState(false)
+  const [result, setResult] = useState<ProcessingResult | null>(null)
+  const [supportedJewelryTypes, setSupportedJewelryTypes] = useState<string[]>([])
+  
+  // Refs for file inputs
+  const userImageInputRef = useRef<HTMLInputElement>(null)
+  const jewelryImageInputRef = useRef<HTMLInputElement>(null)
 
-  // Static jewelry images for left scroller (Reference Images from /images folder)
-  const jewelryImages: JewelryItem[] = [
-    { id: "1", src: "/images/person1.png", alt: "Portrait Reference 1", title: "" },
-    { id: "2", src: "/images/person2.png", alt: "Portrait Reference 2", title: "" },
-    { id: "3", src: "/images/person3.png", alt: "Portrait Reference 3", title: "" },
-    { id: "4", src: "/images/person4.png", alt: "Portrait Reference 4", title: "" },
-    { id: "5", src: "/images/person5.png", alt: "Portrait Reference 5", title: "" },
-    { id: "6", src: "/images/person6.png", alt: "Portrait Reference 6", title: "" },
-  ]
+  // Helper function to get full backend URL
+  const getBackendUrl = (url: string) => {
+    if (url.startsWith('http')) {
+      return url
+    }
+    // If it's a relative URL, prepend the backend base URL
+    const backendBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+    return `${backendBaseUrl}${url.startsWith('/') ? '' : '/'}${url}`
+  }
 
   // Static jewelry items for right scroller (Jewelry Collection from /jewelry folder)
   const jewelryItems: JewelryItem[] = [
-    { id: "6", src: "/jewelry/elegant-diamond-ring-on-dark-background.jpg", alt: "Diamond Ring", title: "" },
-    { id: "7", src: "/jewelry/gold-necklace-with-pendant-luxury-jewelry.jpg", alt: "Gold Necklace", title: "" },
-    { id: "8", src: "/jewelry/pearl-earrings-elegant-white-background.jpg", alt: "Pearl Earrings", title: "" },
-    { id: "9", src: "/jewelry/sapphire-bracelet-blue-gemstone-jewelry.jpg", alt: "Sapphire Bracelet", title: "" },
-    { id: "10", src: "/jewelry/emerald-pendant-necklace-green-gemstone.jpg", alt: "Emerald Pendant", title: "" },
+    { id: "6", src: "/jewelry/elegant-diamond-ring-on-dark-background.jpg", alt: "Diamond Ring", title: "Diamond Ring" },
+    { id: "7", src: "/jewelry/gold-necklace-with-pendant-luxury-jewelry.jpg", alt: "Gold Necklace", title: "Gold Necklace" },
+    { id: "8", src: "/jewelry/pearl-earrings-elegant-white-background.jpg", alt: "Pearl Earrings", title: "Pearl Earrings" },
+    { id: "9", src: "/jewelry/sapphire-bracelet-blue-gemstone-jewelry.jpg", alt: "Sapphire Bracelet", title: "Sapphire Bracelet" },
+    { id: "10", src: "/jewelry/emerald-pendant-necklace-green-gemstone.jpg", alt: "Emerald Pendant", title: "Emerald Pendant" },
   ]
 
-  const handleImageSelect = (item: JewelryItem) => {
-    setSelectedImage(item)
+  // Load supported jewelry types on component mount
+  React.useEffect(() => {
+    const loadJewelryTypes = async () => {
+      try {
+        const response = await apiService.getSupportedJewelryTypes()
+        setSupportedJewelryTypes(response.supported_types || [])
+      } catch (error) {
+        console.error('Failed to load jewelry types:', error)
+        // Fallback jewelry types if API fails
+        setSupportedJewelryTypes([
+          'earring',
+          'necklace', 
+          'ring',
+          'bracelet',
+          'nose_ring',
+          'bindi',
+          'watch'
+        ])
+      }
+    }
+    loadJewelryTypes()
+  }, [])
+
+  // Handle user image upload
+  const handleUserImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      toast({
+        title: "Invalid file type",
+        description: "Please select an image file (JPG, PNG, or JPEG)",
+        variant: "destructive"
+      })
+      return
+    }
+
+    // Validate file size (max 10MB)
+    if (file.size > 10 * 1024 * 1024) {
+      toast({
+        title: "File too large",
+        description: "Please select an image smaller than 10MB",
+        variant: "destructive"
+      })
+      return
+    }
+
+    setSelectedImages(prev => ({ ...prev, userImage: file }))
+    toast({
+      title: "User image selected",
+      description: "Your photo has been uploaded successfully"
+    })
   }
 
-  const handleDownload = () => {
-    if (selectedImage) {
-      // In a real app, this would trigger a download
-      alert(`Downloading ${selectedImage.title}`)
+  // Handle jewelry image upload
+  const handleJewelryImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      toast({
+        title: "Invalid file type",
+        description: "Please select an image file (JPG, PNG, or JPEG)",
+        variant: "destructive"
+      })
+      return
+    }
+
+    // Validate file size (max 10MB)
+    if (file.size > 10 * 1024 * 1024) {
+      toast({
+        title: "File too large",
+        description: "Please select an image smaller than 10MB",
+        variant: "destructive"
+      })
+      return
+    }
+
+    setSelectedImages(prev => ({ ...prev, jewelryImage: file }))
+    toast({
+      title: "Jewelry image selected",
+      description: "Jewelry item has been selected successfully"
+    })
+  }
+
+  // Handle jewelry type change
+  const handleJewelryTypeChange = (type: string) => {
+    setSelectedImages(prev => ({ ...prev, jewelryType: type }))
+  }
+
+  // Handle generate try-on
+  const handleGenerate = async () => {
+    if (!selectedImages.userImage || !selectedImages.jewelryImage) {
+      toast({
+        title: "Missing images",
+        description: "Please select both a user image and jewelry image",
+        variant: "destructive"
+      })
+      return
+    }
+
+    setIsProcessing(true)
+    setResult(null)
+
+    try {
+      const response = await apiService.processJewelry(
+        selectedImages.userImage,
+        selectedImages.jewelryImage,
+        selectedImages.jewelryType,
+        0.7, // enhancement strength
+        1.0  // size multiplier
+      )
+
+      setResult(response)
+      toast({
+        title: "Try-on generated successfully!",
+        description: "Your virtual jewelry try-on is ready"
+      })
+    } catch (error) {
+      console.error('Error generating try-on:', error)
+      toast({
+        title: "Generation failed",
+        description: "Failed to generate virtual try-on. Please try again.",
+        variant: "destructive"
+      })
+    } finally {
+      setIsProcessing(false)
     }
   }
 
-  const handleUpload = (type: "image" | "item") => {
-    // In a real app, this would open a file picker
-    alert(`Upload ${type} functionality would be implemented here`)
+  // Handle download result
+  const handleDownloadResult = () => {
+    if (result?.files?.enhanced_result?.url) {
+      const downloadUrl = getBackendUrl(result.files.enhanced_result.url)
+      
+      const link = document.createElement('a')
+      link.href = downloadUrl
+      link.download = result.files.enhanced_result.filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+    }
+  }
+
+  // Handle reset
+  const handleReset = () => {
+    setSelectedImages({
+      userImage: null,
+      jewelryImage: null,
+      jewelryType: 'earring'
+    })
+    setResult(null)
+    if (userImageInputRef.current) userImageInputRef.current.value = ''
+    if (jewelryImageInputRef.current) jewelryImageInputRef.current.value = ''
   }
 
   return (
@@ -70,64 +234,182 @@ export default function TryPage() {
 
       {/* Main Content */}
       <div className="flex h-[calc(100vh-73px)]">
-        {/* Left Scroller - Jewelry Images */}
+        {/* Left Scroller - User Image Upload */}
         <div className="w-1/4 border-r border-border/60 flex flex-col">
           <div className="p-4 border-b border-border/60">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="font-medium">See Yourself in Style
-              </h3>
-              <Button size="sm" variant="outline" onClick={() => handleUpload("image")} className="gap-2">
+              <h3 className="font-medium">Your Photo</h3>
+              <Button 
+                size="sm" 
+                variant="outline" 
+                onClick={() => userImageInputRef.current?.click()} 
+                className="gap-2"
+              >
                 <Upload className="w-4 h-4" />
                 Upload
               </Button>
             </div>
-            <p className="text-sm text-muted-foreground">Select or upload a photo to experience jewellery virtually</p>
+            <p className="text-sm text-muted-foreground">Upload your photo to try on jewelry virtually</p>
+            <input
+              ref={userImageInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleUserImageUpload}
+              className="hidden"
+            />
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {jewelryImages.map((item) => (
-              <Card
-                key={item.id}
-                className={`cursor-pointer transition-all duration-200 hover:shadow-md ${
-                  selectedImage?.id === item.id ? "ring-2 ring-primary" : ""
-                }`}
-                onClick={() => handleImageSelect(item)}
-              >
-                <CardContent className="p-1">
-                  <div className="w-full h-48 bg-muted/30 rounded-lg overflow-hidden mb-1 flex items-center justify-center">
-                    <img src={item.src || "/placeholder.svg"} alt={item.alt} className="max-w-full max-h-full object-contain" />
+          <div className="flex-1 overflow-y-auto p-4">
+            {selectedImages.userImage ? (
+              <Card className="mb-4">
+                <CardContent className="p-2">
+                  <div className="w-full h-48 bg-muted/30 rounded-lg overflow-hidden mb-2 flex items-center justify-center">
+                    <img 
+                      src={URL.createObjectURL(selectedImages.userImage)} 
+                      alt="Your photo" 
+                      className="max-w-full max-h-full object-contain rounded-lg"
+                    />
                   </div>
-                  <p className="text-sm font-medium text-center">{item.title}</p>
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium text-center flex-1">{selectedImages.userImage.name}</p>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSelectedImages(prev => ({ ...prev, userImage: null }))}
+                      className="h-6 w-6 p-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
-            ))}
+            ) : (
+              <div className="w-full h-48 bg-muted/30 rounded-lg flex items-center justify-center border-2 border-dashed border-muted-foreground/25">
+                <div className="text-center">
+                  <Upload className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+                  <p className="text-sm text-muted-foreground">No photo selected</p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Center Display Area */}
-        <div className="flex-1 flex flex-col items-center justify-center bg-gradient-to-br from-background via-background/95 to-accent/10">
-          {selectedImage ? (
+        <div className="flex-1 flex flex-col items-center justify-center bg-gradient-to-br from-background via-background/95 to-accent/10 p-6">
+           {result ? (
+             <div className="text-center max-w-lg">
+               <div className="max-w-80 max-h-96 bg-card rounded-2xl shadow-lg overflow-hidden mb-6 flex items-center justify-center">
+                 <img
+                   src={getBackendUrl(result.files.enhanced_result?.url || result.files.original_result.url)}
+                   alt="Virtual try-on result"
+                   className="max-w-full max-h-full object-contain"
+                 />
+               </div>
+              <h3 className="text-2xl font-serif font-medium mb-4">Your Virtual Try-On</h3>
+              <div className="flex gap-3 justify-center">
+                <Button onClick={handleDownloadResult} size="lg" className="gap-2">
+                  <Download className="w-5 h-5" />
+                  Download Result
+                </Button>
+                <Button onClick={handleReset} variant="outline" size="lg" className="gap-2">
+                  <X className="w-5 h-5" />
+                  Try Another
+                </Button>
+              </div>
+            </div>
+          ) : selectedImages.userImage ? (
             <div className="text-center max-w-lg">
               <div className="max-w-80 max-h-96 bg-card rounded-2xl shadow-lg overflow-hidden mb-6 flex items-center justify-center">
                 <img
-                  src={selectedImage.src || "/placeholder.svg"}
-                  alt={selectedImage.alt}
+                  src={URL.createObjectURL(selectedImages.userImage)}
+                  alt="Your photo"
                   className="max-w-full max-h-full object-contain"
                 />
               </div>
-              <h3 className="text-2xl font-serif font-medium mb-4">{selectedImage.title}</h3>
-              <Button onClick={handleDownload} size="lg" className="gap-2">
-                <Download className="w-5 h-5" />
-                Download Image
+              
+              {/* Jewelry Type Selection */}
+              <div className="mb-6">
+                <label className="block text-sm font-medium mb-3 text-center">Select Jewelry Type</label>
+                <div className="relative">
+                  <select
+                    value={selectedImages.jewelryType}
+                    onChange={(e) => handleJewelryTypeChange(e.target.value)}
+                    className="w-full max-w-xs px-4 py-3 border border-border rounded-lg bg-background text-foreground text-center font-medium shadow-sm hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all duration-200 appearance-none cursor-pointer"
+                  >
+                    {supportedJewelryTypes.length > 0 ? (
+                      supportedJewelryTypes.map((type) => (
+                        <option key={type} value={type}>
+                          {type.charAt(0).toUpperCase() + type.slice(1).replace('_', ' ')}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="earring">Earring</option>
+                    )}
+                  </select>
+                  <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+                    <svg className="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground text-center mt-2">
+                  Choose the type of jewelry for accurate placement
+                </p>
+              </div>
+
+              {/* Selected Jewelry Type Display */}
+              {selectedImages.jewelryImage && (
+                <div className="mb-4 p-3 bg-accent/20 rounded-lg border border-accent/30">
+                  <div className="flex items-center justify-center gap-2">
+                    <Check className="w-4 h-4 text-primary" />
+                    <span className="text-sm font-medium">
+                      {selectedImages.jewelryType.charAt(0).toUpperCase() + selectedImages.jewelryType.slice(1).replace('_', ' ')} selected
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Generate Button */}
+              <Button 
+                onClick={handleGenerate} 
+                size="lg" 
+                disabled={!selectedImages.jewelryImage || isProcessing}
+                className="gap-2"
+              >
+                {isProcessing ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    Generating...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-5 h-5" />
+                    Generate Try-On
+                  </>
+                )}
               </Button>
+              
+              {!selectedImages.jewelryImage && (
+                <p className="text-sm text-muted-foreground mt-2">
+                  Please select a jewelry item from the right panel
+                </p>
+              )}
             </div>
           ) : (
             <div className="text-center max-w-md">
               <div className="w-32 h-32 bg-muted/30 rounded-full flex items-center justify-center mx-auto mb-6">
                 <Sparkles className="w-16 h-16 text-muted-foreground" />
               </div>
-              <h3 className="text-xl font-serif font-medium mb-4">Select an Item</h3>
-              <p className="text-muted-foreground">Choose an image or jewelry item from either side to view it here</p>
+              <h3 className="text-xl font-serif font-medium mb-4">Upload Your Photo</h3>
+              <p className="text-muted-foreground mb-4">Upload your photo to start your virtual jewelry try-on experience</p>
+              <Button 
+                onClick={() => userImageInputRef.current?.click()} 
+                size="lg" 
+                className="gap-2"
+              >
+                <Upload className="w-5 h-5" />
+                Upload Photo
+              </Button>
             </div>
           )}
         </div>
@@ -136,23 +418,85 @@ export default function TryPage() {
         <div className="w-1/4 border-l border-border/60 flex flex-col">
           <div className="p-4 border-b border-border/60">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="font-medium">Try-On Collection</h3>
-              <Button size="sm" variant="outline" onClick={() => handleUpload("item")} className="gap-2">
+              <h3 className="font-medium">Jewelry Collection</h3>
+              <Button 
+                size="sm" 
+                variant="outline" 
+                onClick={() => jewelryImageInputRef.current?.click()} 
+                className="gap-2"
+              >
                 <Upload className="w-4 h-4" />
                 Upload
               </Button>
             </div>
-            <p className="text-sm text-muted-foreground">Discover your next favorite piece with virtual try-on</p>
+            <p className="text-sm text-muted-foreground">Select a jewelry piece for virtual try-on</p>
+            <input
+              ref={jewelryImageInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleJewelryImageUpload}
+              className="hidden"
+            />
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {/* Uploaded jewelry image */}
+            {selectedImages.jewelryImage && (
+              <Card className="ring-2 ring-primary">
+                <CardContent className="p-2">
+                  <div className="w-full h-48 bg-muted/30 rounded-lg overflow-hidden mb-2 flex items-center justify-center">
+                    <img 
+                      src={URL.createObjectURL(selectedImages.jewelryImage)} 
+                      alt="Selected jewelry" 
+                      className="max-w-full max-h-full object-contain rounded-lg"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium text-center flex-1">{selectedImages.jewelryImage.name}</p>
+                    <div className="flex items-center gap-1">
+                      <Check className="w-4 h-4 text-primary" />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setSelectedImages(prev => ({ ...prev, jewelryImage: null }))}
+                        className="h-6 w-6 p-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Static jewelry items */}
             {jewelryItems.map((item) => (
               <Card
                 key={item.id}
                 className={`cursor-pointer transition-all duration-200 hover:shadow-md ${
-                  selectedImage?.id === item.id ? "ring-2 ring-primary" : ""
+                  selectedImages.jewelryImage ? "opacity-50" : ""
                 }`}
-                onClick={() => handleImageSelect(item)}
+                onClick={() => {
+                  // Convert static image to File object for API compatibility
+                  fetch(item.src)
+                    .then(res => res.blob())
+                    .then(blob => {
+                      const file = new File([blob], `${item.title}.jpg`, { type: 'image/jpeg' })
+                      setSelectedImages(prev => ({ ...prev, jewelryImage: file }))
+                      toast({
+                        title: "Jewelry selected",
+                        description: `${item.title} has been selected for try-on`
+                      })
+                    })
+                    .catch(error => {
+                      console.error('Error loading jewelry image:', error)
+                      toast({
+                        title: "Selection failed",
+                        description: "Failed to select jewelry item. Please try again.",
+                        variant: "destructive"
+                      })
+                    })
+                }}
               >
                 <CardContent className="p-1">
                   <div className="w-full h-48 bg-muted/30 rounded-lg overflow-hidden mb-2 flex items-center justify-center">
