@@ -13,6 +13,10 @@ import base64
 from PIL import Image
 import io
 
+from enhanced_masking_system import EnhancedMaskingSystem
+from iterative_mask_refiner import IterativeMaskRefiner
+from attention_guidance_system import AttentionGuidanceSystem
+
 class JewelryInpainting:
     """
     Inpainting system for jewelry regions using Stable Diffusion
@@ -24,6 +28,13 @@ class JewelryInpainting:
             'inpaint': f"{sd_api_url}/sdapi/v1/img2img",
             'txt2img': f"{sd_api_url}/sdapi/v1/txt2img"
         }
+        
+        # Initialize enhanced masking system
+        self.masking_system = EnhancedMaskingSystem(sd_api_url, use_sam=True)
+        
+        # Initialize advanced components
+        self.mask_refiner = IterativeMaskRefiner(self.masking_system)
+        self.attention_guidance = AttentionGuidanceSystem(sd_api_url)
     
     def detect_necklace_region(self, image: np.ndarray, placement_info: Dict) -> np.ndarray:
         """
@@ -164,6 +175,42 @@ class JewelryInpainting:
         
         return mask
     
+    def create_enhanced_inpaint_mask(self, model_image: np.ndarray, ornament_image: np.ndarray, 
+                                   jewelry_type: str) -> Tuple[np.ndarray, np.ndarray, Dict]:
+        """
+        Create enhanced inpainting mask using paper's techniques
+        
+        Args:
+            model_image: Model/person image
+            ornament_image: Ornament image
+            jewelry_type: Type of jewelry
+            
+        Returns:
+            Tuple of (enhanced_mask, reference_mask, processing_info)
+        """
+        try:
+            print(f"\n=== CREATING ENHANCED INPAINT MASK ===")
+            print(f"Jewelry type: {jewelry_type}")
+            
+            # Use enhanced masking system
+            enhanced_mask, reference_mask, processing_info = self.masking_system.process_enhanced_masking(
+                model_image, ornament_image, jewelry_type
+            )
+            
+            if enhanced_mask is not None:
+                print(f"Enhanced mask created successfully")
+                print(f"Mask area: {np.sum(enhanced_mask > 0)} pixels")
+                return enhanced_mask, reference_mask, processing_info
+            else:
+                print("Enhanced masking failed, using fallback method")
+                fallback_mask = self.create_inpaint_mask(model_image, jewelry_type, {})
+                return fallback_mask, None, {'fallback_used': True}
+                
+        except Exception as e:
+            print(f"Error creating enhanced inpaint mask: {str(e)}")
+            fallback_mask = self.create_inpaint_mask(model_image, jewelry_type, {})
+            return fallback_mask, None, {'error': str(e), 'fallback_used': True}
+    
     def inpaint_with_sd(self, image: np.ndarray, mask: np.ndarray, 
                        jewelry_type: str, prompt: str = None) -> Tuple[np.ndarray, Dict]:
         """
@@ -193,19 +240,19 @@ class JewelryInpainting:
             image_b64 = self._image_to_base64(image)
             mask_b64 = self._image_to_base64(mask)
             
-            # Prepare SD API request
+            # Prepare SD API request with improved parameters for natural integration
             payload = {
                 "init_images": [image_b64],
                 "mask": mask_b64,
                 "prompt": prompt,
-                "negative_prompt": "blurry, low quality, distorted, deformed, ugly, bad anatomy, bad proportions",
+                "negative_prompt": "blurry, low quality, distorted, deformed, ugly, bad anatomy, bad proportions, pasted on, floating, artificial, fake, unrealistic, sharp edges, harsh lighting, unnatural shadows, disconnected, isolated",
                 "width": image.shape[1],
                 "height": image.shape[0],
-                "steps": 20,
-                "cfg_scale": 7.5,
-                "denoising_strength": 0.75,
+                "steps": 25,
+                "cfg_scale": 8.5,
+                "denoising_strength": 0.65,
                 "inpaint_full_res": True,
-                "inpaint_full_res_padding": 32,
+                "inpaint_full_res_padding": 64,
                 "inpainting_fill": 1,  # Fill with original
                 "inpainting_mask_invert": False
             }
@@ -248,12 +295,12 @@ class JewelryInpainting:
             return None, {}
     
     def _generate_inpaint_prompt(self, jewelry_type: str) -> str:
-        """Generate inpainting prompt based on jewelry type"""
+        """Generate inpainting prompt based on jewelry type with natural integration focus"""
         prompts = {
-            'necklace': "elegant necklace, perfect neck positioning, realistic jewelry, high quality, detailed, professional photography, natural lighting, sophisticated, photorealistic, 8k resolution, professional jewelry photography, perfect lighting, natural skin texture, realistic materials, seamless integration",
-            'earring': "beautiful earrings, perfect ear positioning, realistic jewelry, high quality, detailed, professional photography, natural lighting, elegant, photorealistic, 8k resolution, professional jewelry photography, perfect lighting, natural skin texture, realistic materials, seamless integration",
-            'ring': "elegant ring, perfect finger positioning, realistic jewelry, high quality, detailed, professional photography, natural lighting, sophisticated, photorealistic, 8k resolution, professional jewelry photography, perfect lighting, natural skin texture, realistic materials, seamless integration",
-            'bracelet': "beautiful bracelet, perfect wrist positioning, realistic jewelry, high quality, detailed, professional photography, natural lighting, elegant, photorealistic, 8k resolution, professional jewelry photography, perfect lighting, natural skin texture, realistic materials, seamless integration"
+            'necklace': "elegant gold choker necklace with peacock motifs, naturally resting on neck skin, realistic skin contact, soft shadows under jewelry, natural skin texture visible through gaps, realistic jewelry materials, professional jewelry photography, natural lighting, seamless integration with skin, realistic depth, natural skin tone matching, soft edges, photorealistic, 8k resolution, natural jewelry placement, realistic skin-jewelry interaction",
+            'earring': "beautiful earrings, naturally hanging from earlobes, realistic skin contact, natural shadows, realistic jewelry materials, professional jewelry photography, natural lighting, seamless integration with skin, realistic depth, natural skin tone matching, soft edges, photorealistic, 8k resolution, natural jewelry placement, realistic skin-jewelry interaction",
+            'ring': "elegant ring, naturally fitted on finger, realistic skin contact, natural shadows, realistic jewelry materials, professional jewelry photography, natural lighting, seamless integration with skin, realistic depth, natural skin tone matching, soft edges, photorealistic, 8k resolution, natural jewelry placement, realistic skin-jewelry interaction",
+            'bracelet': "beautiful bracelet, naturally resting on wrist, realistic skin contact, natural shadows, realistic jewelry materials, professional jewelry photography, natural lighting, seamless integration with skin, realistic depth, natural skin tone matching, soft edges, photorealistic, 8k resolution, natural jewelry placement, realistic skin-jewelry interaction"
         }
         
         return prompts.get(jewelry_type, prompts['necklace'])
@@ -299,10 +346,113 @@ class JewelryInpainting:
             print(f"Error converting base64 to image: {str(e)}")
             return None
     
-    def process_jewelry_inpainting(self, image: np.ndarray, placement_info: Dict, 
+    def process_jewelry_inpainting(self, model_image: np.ndarray, ornament_image: np.ndarray,
                                  jewelry_type: str, custom_prompt: str = None) -> Tuple[np.ndarray, Dict]:
         """
-        Complete jewelry inpainting pipeline
+        Complete jewelry inpainting pipeline with enhanced masking
+        
+        Args:
+            model_image: Model/person image
+            ornament_image: Ornament image
+            jewelry_type: Type of jewelry
+            custom_prompt: Custom inpainting prompt
+            
+        Returns:
+            Tuple of (inpainted_image, processing_info)
+        """
+        try:
+            print(f"\n=== ENHANCED JEWELRY INPAINTING PIPELINE ===")
+            print(f"Processing {jewelry_type} inpainting with paper's techniques")
+            
+            # Step 1: Extract paper features (CLIP + ReferenceNet)
+            print("Step 1: Extracting paper features (CLIP + ReferenceNet)...")
+            paper_features = self.masking_system.extract_paper_features(
+                model_image, ornament_image, jewelry_type
+            )
+            
+            # Step 2: Create enhanced inpainting mask
+            print("Step 2: Creating enhanced inpainting mask...")
+            enhanced_mask, reference_mask, mask_info = self.create_enhanced_inpaint_mask(
+                model_image, ornament_image, jewelry_type
+            )
+            
+            if np.sum(enhanced_mask > 0) == 0:
+                print("Warning: No mask area detected, using default region")
+                # Create default mask around center
+                h, w = model_image.shape[:2]
+                center_x, center_y = w // 2, h // 2
+                cv2.ellipse(enhanced_mask, (center_x, center_y), (200, 100), 0, 0, 360, 255, -1)
+            
+            print(f"Enhanced mask created with {np.sum(enhanced_mask > 0)} pixels")
+            
+            # Step 2.5: Iterative mask refinement
+            print("Step 2.5: Performing iterative mask refinement...")
+            if reference_mask is not None:
+                refined_mask, refinement_info = self.mask_refiner.refine_mask_iteratively(
+                    model_image, ornament_image, enhanced_mask, reference_mask, 
+                    jewelry_type, paper_features
+                )
+                enhanced_mask = refined_mask
+                print(f"Iterative refinement completed: {len(refinement_info['timesteps'])} timesteps")
+            else:
+                print("No reference mask available, skipping iterative refinement")
+            
+            # Step 2.6: Create attention guidance
+            print("Step 2.6: Creating attention guidance...")
+            attention_guidance = self.attention_guidance.create_attention_guidance(
+                model_image, ornament_image, reference_mask, paper_features, jewelry_type
+            )
+            print(f"Attention guidance created: {list(attention_guidance.keys())}")
+            
+            # Step 3: Enhance inpainting prompt with attention guidance
+            print("Step 3: Enhancing inpainting prompt with attention guidance...")
+            enhanced_prompt = self.attention_guidance.enhance_inpainting_prompt(
+                custom_prompt or self._generate_inpaint_prompt(jewelry_type),
+                attention_guidance, jewelry_type
+            )
+            print(f"Enhanced prompt: {enhanced_prompt[:100]}...")
+            
+            # Step 4: Inpaint with SD using enhanced mask, paper features, and attention guidance
+            print("Step 4: Inpainting with Stable Diffusion using enhanced mask, paper features, and attention guidance...")
+            inpainted_image, processing_info = self.inpaint_with_sd(
+                model_image, enhanced_mask, jewelry_type, enhanced_prompt
+            )
+            
+            if inpainted_image is None:
+                raise Exception("Inpainting failed")
+            
+            # Add enhanced mask info and paper features to processing info
+            processing_info['enhanced_masking'] = {
+                'mask_area': int(np.sum(enhanced_mask > 0)),
+                'mask_shape': enhanced_mask.shape,
+                'jewelry_type': jewelry_type,
+                'reference_mask_used': reference_mask is not None,
+                'mask_processing_info': mask_info
+            }
+            processing_info['paper_features'] = {
+                'semantic_guidance': 'semantic_guidance' in paper_features,
+                'ornament_features': 'ornament_features' in paper_features,
+                'model_features': 'model_features' in paper_features,
+                'combined_features': 'combined_features' in paper_features
+            }
+            processing_info['advanced_features'] = {
+                'iterative_refinement': 'refinement_info' in locals(),
+                'attention_guidance': list(attention_guidance.keys()),
+                'enhanced_prompt': len(enhanced_prompt) > 0,
+                'phase2_implementation': True
+            }
+            
+            print(f"SUCCESS: Enhanced inpainting pipeline completed!")
+            return inpainted_image, processing_info
+            
+        except Exception as e:
+            print(f"Error in enhanced inpainting pipeline: {str(e)}")
+            return None, {'error': str(e)}
+    
+    def process_jewelry_inpainting_legacy(self, image: np.ndarray, placement_info: Dict, 
+                                         jewelry_type: str, custom_prompt: str = None) -> Tuple[np.ndarray, Dict]:
+        """
+        Legacy jewelry inpainting pipeline (fallback method)
         
         Args:
             image: Input image
@@ -314,7 +464,7 @@ class JewelryInpainting:
             Tuple of (inpainted_image, processing_info)
         """
         try:
-            print(f"\n=== JEWELRY INPAINTING PIPELINE ===")
+            print(f"\n=== LEGACY JEWELRY INPAINTING PIPELINE ===")
             print(f"Processing {jewelry_type} inpainting")
             
             # Step 1: Create inpainting mask
@@ -346,11 +496,11 @@ class JewelryInpainting:
                 'jewelry_type': jewelry_type
             }
             
-            print(f"SUCCESS: Inpainting pipeline completed!")
+            print(f"SUCCESS: Legacy inpainting pipeline completed!")
             return inpainted_image, processing_info
             
         except Exception as e:
-            print(f"Error in inpainting pipeline: {str(e)}")
+            print(f"Error in legacy inpainting pipeline: {str(e)}")
             return None, {}
     
     def test_connection(self):

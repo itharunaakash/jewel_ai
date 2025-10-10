@@ -1,1 +1,0 @@
-# virtual-jewel-try-on
