@@ -1,0 +1,35 @@
+# Testing dependencies for Virtual Jewelry Try-On System
+
+# Core testing framework
+pytest>=7.0.0
+pytest-cov>=4.0.0
+pytest-mock>=3.10.0
+pytest-asyncio>=0.21.0
+
+# Test utilities
+factory-boy>=3.2.0
+faker>=18.0.0
+responses>=0.22.0
+
+# API testing
+httpx>=0.24.0
+fastapi[all]>=0.100.0
+
+# Image testing utilities
+Pillow>=9.0.0
+opencv-python>=4.8.0
+
+# Mock and fixtures
+freezegun>=1.2.0
+pytest-xdist>=3.3.0  # For parallel test execution
+
+# Coverage reporting
+coverage>=7.0.0
+pytest-html>=3.1.0  # HTML test reports
+
+# Performance testing
+pytest-benchmark>=4.0.0
+
+# Code quality
+pytest-flake8>=1.1.0
+pytest-mypy>=0.10.0

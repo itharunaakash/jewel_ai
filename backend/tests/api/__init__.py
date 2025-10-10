@@ -1,0 +1,5 @@
+"""
+API Tests
+
+Tests for FastAPI endpoints and API functionality.
+"""
