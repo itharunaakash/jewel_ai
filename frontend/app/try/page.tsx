@@ -34,6 +34,10 @@ export default function TryPage() {
   const [isProcessing, setIsProcessing] = useState(false)
   const [result, setResult] = useState<ProcessingResult | null>(null)
   const [supportedJewelryTypes, setSupportedJewelryTypes] = useState<string[]>([])
+  const [useEnhancedProcessing, setUseEnhancedProcessing] = useState(false)
+  const [customPrompt, setCustomPrompt] = useState('')
+  const [enhancementStrength, setEnhancementStrength] = useState(0.7)
+  const [capabilities, setCapabilities] = useState<any>(null)
   
   // Refs for file inputs
   const userImageInputRef = useRef<HTMLInputElement>(null)
@@ -58,14 +62,24 @@ export default function TryPage() {
     { id: "10", src: "/jewelry/emerald-pendant-necklace-green-gemstone.jpg", alt: "Emerald Pendant", title: "Emerald Pendant" },
   ]
 
-  // Load supported jewelry types on component mount
+  // Load supported jewelry types and capabilities on component mount
   React.useEffect(() => {
-    const loadJewelryTypes = async () => {
+    const loadData = async () => {
       try {
-        const response = await apiService.getSupportedJewelryTypes()
-        setSupportedJewelryTypes(response.supported_types || [])
+        // Load jewelry types
+        const jewelryResponse = await apiService.getSupportedJewelryTypes()
+        setSupportedJewelryTypes(jewelryResponse.supported_types || [])
+        
+        // Load capabilities
+        const capabilitiesResponse = await apiService.getCapabilities()
+        setCapabilities(capabilitiesResponse)
+        
+        // Enable enhanced processing if available
+        if (capabilitiesResponse.enhanced_processing_available) {
+          setUseEnhancedProcessing(true)
+        }
       } catch (error) {
-        console.error('Failed to load jewelry types:', error)
+        console.error('Failed to load data:', error)
         // Fallback jewelry types if API fails
         setSupportedJewelryTypes([
           'earring',
@@ -78,7 +92,7 @@ export default function TryPage() {
         ])
       }
     }
-    loadJewelryTypes()
+    loadData()
   }, [])
 
   // Handle user image upload
@@ -165,18 +179,33 @@ export default function TryPage() {
     setResult(null)
 
     try {
-      const response = await apiService.processJewelry(
-        selectedImages.userImage,
-        selectedImages.jewelryImage,
-        selectedImages.jewelryType,
-        0.7, // enhancement strength
-        1.0  // size multiplier
-      )
+      let response
+      
+      if (useEnhancedProcessing && capabilities?.enhanced_processing_available) {
+        // Use enhanced processing
+        response = await apiService.processJewelryEnhanced(
+          selectedImages.userImage,
+          selectedImages.jewelryImage,
+          selectedImages.jewelryType,
+          customPrompt || undefined,
+          enhancementStrength,
+          1.0  // size multiplier
+        )
+      } else {
+        // Use basic processing
+        response = await apiService.processJewelry(
+          selectedImages.userImage,
+          selectedImages.jewelryImage,
+          selectedImages.jewelryType,
+          enhancementStrength,
+          1.0  // size multiplier
+        )
+      }
 
       setResult(response)
       toast({
         title: "Try-on generated successfully!",
-        description: "Your virtual jewelry try-on is ready"
+        description: useEnhancedProcessing ? "Enhanced virtual jewelry try-on is ready" : "Your virtual jewelry try-on is ready"
       })
     } catch (error) {
       console.error('Error generating try-on:', error)
@@ -297,24 +326,24 @@ export default function TryPage() {
         {/* Center Display Area */}
         <div className="flex-1 flex flex-col items-center justify-center bg-gradient-to-br from-background via-background/95 to-accent/10 p-6">
            {result ? (
-             <div className="text-center max-w-lg">
-               <div className="max-w-80 max-h-96 bg-card rounded-2xl shadow-lg overflow-hidden mb-6 flex items-center justify-center">
-                 <img
+            <div className="text-center max-w-lg">
+              <div className="max-w-80 max-h-96 bg-card rounded-2xl shadow-lg overflow-hidden mb-6 flex items-center justify-center">
+                <img
                    src={getBackendUrl(result.files.enhanced_result?.url || result.files.original_result.url)}
                    alt="Virtual try-on result"
-                   className="max-w-full max-h-full object-contain"
-                 />
-               </div>
+                  className="max-w-full max-h-full object-contain"
+                />
+              </div>
               <h3 className="text-2xl font-serif font-medium mb-4">Your Virtual Try-On</h3>
               <div className="flex gap-3 justify-center">
                 <Button onClick={handleDownloadResult} size="lg" className="gap-2">
-                  <Download className="w-5 h-5" />
+                <Download className="w-5 h-5" />
                   Download Result
                 </Button>
                 <Button onClick={handleReset} variant="outline" size="lg" className="gap-2">
                   <X className="w-5 h-5" />
                   Try Another
-                </Button>
+              </Button>
               </div>
             </div>
           ) : selectedImages.userImage ? (
@@ -328,34 +357,106 @@ export default function TryPage() {
               </div>
               
               {/* Jewelry Type Selection */}
-              <div className="mb-6">
-                <label className="block text-sm font-medium mb-3 text-center">Select Jewelry Type</label>
-                <div className="relative">
-                  <select
-                    value={selectedImages.jewelryType}
-                    onChange={(e) => handleJewelryTypeChange(e.target.value)}
-                    className="w-full max-w-xs px-4 py-3 border border-border rounded-lg bg-background text-foreground text-center font-medium shadow-sm hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all duration-200 appearance-none cursor-pointer"
-                  >
-                    {supportedJewelryTypes.length > 0 ? (
-                      supportedJewelryTypes.map((type) => (
-                        <option key={type} value={type}>
-                          {type.charAt(0).toUpperCase() + type.slice(1).replace('_', ' ')}
-                        </option>
-                      ))
-                    ) : (
-                      <option value="earring">Earring</option>
-                    )}
-                  </select>
-                  <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                    <svg className="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground text-center mt-2">
-                  Choose the type of jewelry for accurate placement
-                </p>
+        <div className="mb-6">
+          <label className="block text-sm font-medium mb-3 text-center">Select Jewelry Type</label>
+          <div className="relative">
+            <select
+              value={selectedImages.jewelryType}
+              onChange={(e) => handleJewelryTypeChange(e.target.value)}
+              className="w-full max-w-xs px-4 py-3 border border-border rounded-lg bg-background text-foreground text-center font-medium shadow-sm hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all duration-200 appearance-none cursor-pointer"
+            >
+              {supportedJewelryTypes.length > 0 ? (
+                supportedJewelryTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {type.charAt(0).toUpperCase() + type.slice(1).replace('_', ' ')}
+                  </option>
+                ))
+              ) : (
+                <option value="earring">Earring</option>
+              )}
+            </select>
+            <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+              <svg className="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground text-center mt-2">
+            Choose the type of jewelry for accurate placement
+          </p>
+        </div>
+
+        {/* Enhanced Processing Options */}
+        {capabilities?.enhanced_processing_available && (
+          <div className="mb-6 p-4 bg-accent/10 rounded-lg border border-accent/20">
+            <div className="flex items-center justify-between mb-3">
+              <label className="text-sm font-medium">Enhanced Processing</label>
+              <div className="flex items-center space-x-2">
+                <input
+                  type="checkbox"
+                  id="enhanced-processing"
+                  checked={useEnhancedProcessing}
+                  onChange={(e) => setUseEnhancedProcessing(e.target.checked)}
+                  className="w-4 h-4 text-primary bg-background border-border rounded focus:ring-primary focus:ring-2"
+                />
+                <label htmlFor="enhanced-processing" className="text-xs text-muted-foreground">
+                  Use AI-powered pose detection & SAM
+                </label>
               </div>
+            </div>
+            
+            {useEnhancedProcessing && (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium mb-2">Custom Prompt (Optional)</label>
+                  <input
+                    type="text"
+                    value={customPrompt}
+                    onChange={(e) => setCustomPrompt(e.target.value)}
+                    placeholder="e.g., elegant gold necklace, luxury jewelry"
+                    className="w-full px-3 py-2 text-sm border border-border rounded-md bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary/20"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-xs font-medium mb-2">
+                    Enhancement Strength: {Math.round(enhancementStrength * 100)}%
+                  </label>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1.0"
+                    step="0.1"
+                    value={enhancementStrength}
+                    onChange={(e) => setEnhancementStrength(parseFloat(e.target.value))}
+                    className="w-full h-2 bg-border rounded-lg appearance-none cursor-pointer slider"
+                  />
+                </div>
+                
+                <div className="flex items-center space-x-4 text-xs text-muted-foreground">
+                  {capabilities.pose_detection && (
+                    <div className="flex items-center space-x-1">
+                      <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                      <span>Pose Detection</span>
+                    </div>
+                  )}
+                  {capabilities.sam_segmentation && (
+                    <div className="flex items-center space-x-1">
+                      <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
+                      <span>SAM Segmentation</span>
+                    </div>
+                  )}
+                  {capabilities.controlnet && (
+                    <div className="flex items-center space-x-1">
+                      <div className="w-2 h-2 bg-purple-500 rounded-full"></div>
+                      <span>ControlNet</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
               {/* Selected Jewelry Type Display */}
               {selectedImages.jewelryImage && (

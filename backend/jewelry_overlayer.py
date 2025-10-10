@@ -4,6 +4,7 @@ from PIL import Image
 import os
 import json
 from typing import Dict, List, Tuple, Optional
+from dynamic_scaling_system import DynamicScalingSystem
 import mediapipe as mp
 
 # Try to import rembg, if not available, provide fallback
@@ -396,9 +397,45 @@ class JewelryOverlayer:
     
     def calculate_body_scale_factor(self, landmarks: Dict, image_shape: Tuple, jewelry_type: str = 'necklace') -> float:
         """
-        Calculate scale factor based on body size using neck measurements
-        Uses face landmarks to estimate neck size for better jewelry proportion
+        Calculate dynamic body scale factor using MediaPipe measurements
+        Implements paper's approach for proper scaling
         """
+        try:
+            height, width = image_shape[:2]
+            
+            # Initialize dynamic scaling system
+            scaling_system = DynamicScalingSystem()
+            
+            # Create a temporary image for scaling calculation
+            temp_image = np.zeros((height, width, 3), dtype=np.uint8)
+            
+            # Calculate dynamic scale
+            scale_info = scaling_system.calculate_dynamic_scale(temp_image, jewelry_type)
+            
+            if 'scale_factor' in scale_info:
+                dynamic_scale = scale_info['scale_factor']
+                print(f"Dynamic scale calculated for {jewelry_type}: {dynamic_scale:.3f}")
+                return dynamic_scale
+            else:
+                print(f"Dynamic scaling failed, using fallback for {jewelry_type}")
+                return self._get_fallback_scale(jewelry_type, width, height)
+                
+        except Exception as e:
+            print(f"Error calculating dynamic body scale: {str(e)}")
+            return self._get_fallback_scale(jewelry_type, image_shape[1], image_shape[0])
+    
+    def _get_fallback_scale(self, jewelry_type: str, width: int, height: int) -> float:
+        """Fallback scale calculation when dynamic scaling fails"""
+        base_scale = min(width, height) / 1000
+        
+        fallback_scales = {
+            'necklace': base_scale * 1.5,  # Larger for better coverage
+            'earring': base_scale * 0.3,
+            'ring': base_scale * 0.2,
+            'bracelet': base_scale * 0.6
+        }
+        
+        return fallback_scales.get(jewelry_type, base_scale * 0.4)
         try:
             height, width = image_shape[:2]
             

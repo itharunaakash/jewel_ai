@@ -82,24 +82,37 @@ class JewelryInpaintProcessor:
             
             # Step 1: Inpainting enhancement (if SD is available)
             if self.use_sd and self.inpainter:
-                print("Step 1: SD inpainting enhancement...")
+                print("Step 1: Enhanced SD inpainting with paper's techniques...")
+                
+                # Try enhanced inpainting first
                 inpainted_image, inpainting_info = self.inpainter.process_jewelry_inpainting(
-                    result_image, placement_info, jewelry_type, custom_prompt
+                    result_image, original_image, jewelry_type, custom_prompt
                 )
                 
                 if inpainted_image is not None:
                     enhanced_image = inpainted_image
-                    enhancement_type = "SD_Inpainting"
+                    enhancement_type = "Enhanced_SD_Inpainting"
                     enhancement_info = inpainting_info
-                    print("SD inpainting completed successfully")
+                    print("Enhanced SD inpainting completed successfully")
                 else:
-                    print("SD inpainting failed, falling back to basic enhancement")
-                    enhanced_image = self.basic_processor.basic_enhance_image(result_image, "sharpen")
-                    enhancement_type = "Basic_Fallback"
-                    enhancement_info = {
-                        'type': 'basic_sharpen_fallback',
-                        'reason': 'SD inpainting failed'
-                    }
+                    print("Enhanced inpainting failed, trying legacy method")
+                    inpainted_image, inpainting_info = self.inpainter.process_jewelry_inpainting_legacy(
+                        result_image, placement_info, jewelry_type, custom_prompt
+                    )
+                    
+                    if inpainted_image is not None:
+                        enhanced_image = inpainted_image
+                        enhancement_type = "Legacy_SD_Inpainting"
+                        enhancement_info = inpainting_info
+                        print("Legacy SD inpainting completed successfully")
+                    else:
+                        print("All SD inpainting failed, falling back to basic enhancement")
+                        enhanced_image = self.basic_processor.basic_enhance_image(result_image, "sharpen")
+                        enhancement_type = "Basic_Fallback"
+                        enhancement_info = {
+                            'type': 'basic_sharpen_fallback',
+                            'reason': 'All SD inpainting methods failed'
+                        }
             else:
                 print("Step 1: Basic enhancement...")
                 enhanced_image = self.basic_processor.basic_enhance_image(result_image, "sharpen")

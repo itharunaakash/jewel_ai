@@ -163,6 +163,37 @@ export class ApiService {
     })
   }
 
+  // Enhanced processing with pose control and SAM
+  async processJewelryEnhanced(
+    userImage: File,
+    jewelImage: File,
+    jewelryType: string,
+    customPrompt?: string,
+    enhancementStrength: number = 0.7,
+    sizeMultiplier: number = 1.0
+  ): Promise<ProcessingResult> {
+    const formData = new FormData()
+    formData.append('user_image', userImage)
+    formData.append('jewel_image', jewelImage)
+    formData.append('jewelry_type', jewelryType)
+    if (customPrompt) {
+      formData.append('custom_prompt', customPrompt)
+    }
+    formData.append('enhancement_strength', enhancementStrength.toString())
+    formData.append('size_multiplier', sizeMultiplier.toString())
+
+    return this.request<ProcessingResult>('/api/process-enhanced', {
+      method: 'POST',
+      body: formData,
+      headers: {}, // Let browser set Content-Type for FormData
+    })
+  }
+
+  // Get processing capabilities
+  async getCapabilities(): Promise<any> {
+    return this.request('/api/capabilities')
+  }
+
   // Get download URL for a file
   getDownloadUrl(filename: string): string {
     return `${this.baseUrl}/api/download/${filename}`

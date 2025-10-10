@@ -20,6 +20,7 @@ from pathlib import Path
 from jewelry_tryon_system import JewelryTryOnSystem
 from jewelry_result_processor import JewelryResultProcessor
 from jewelry_inpaint_processor import JewelryInpaintProcessor
+from enhanced_jewelry_tryon_system import EnhancedJewelryTryOnSystem
 
 app = FastAPI(
     title="Jewelry Try-On API",
@@ -45,6 +46,7 @@ try:
     jewelry_system = JewelryTryOnSystem()
     result_processor = JewelryResultProcessor(use_sd=False)  # Use basic enhancement by default
     inpaint_processor = JewelryInpaintProcessor(use_sd=True)  # Use SD inpainting
+    enhanced_system = EnhancedJewelryTryOnSystem(use_enhanced_processing=True)  # Enhanced system
     print("Systems initialized successfully")
 except Exception as e:
     print(f"Error initializing systems: {str(e)}")
@@ -401,7 +403,7 @@ async def process_jewelry_with_inpainting(
         output_filename = f"result_{timestamp}.jpg"
         output_path = os.path.join("finaloutput", output_filename)
         
-        print(f"Processing jewelry try-on...")
+        print(f"Processing jewelry try-on with enhanced masking...")
         
         # Step 1: Process jewelry try-on
         result_image, placement_info = jewelry_system.process_image_with_jewelry(
@@ -415,11 +417,11 @@ async def process_jewelry_with_inpainting(
         
         print(f"Jewelry try-on completed successfully")
         
-        # Step 2: Inpainting enhancement
-        enhanced_filename = f"result_{timestamp}_inpaint_enhanced.jpg"
+        # Step 2: Enhanced inpainting with paper's masking techniques
+        enhanced_filename = f"result_{timestamp}_enhanced_masking.jpg"
         enhanced_path = os.path.join("enhanced_results", enhanced_filename)
         
-        print(f"Applying inpainting enhancement...")
+        print(f"Applying enhanced inpainting with paper's masking techniques...")
         enhanced_image, enhancement_info = inpaint_processor.process_result_with_inpainting(
             output_path, user_image_path, jewelry_type, placement_info,
             enhanced_path, enhancement_strength, custom_prompt
@@ -440,7 +442,7 @@ async def process_jewelry_with_inpainting(
         # Prepare response
         response_data = {
             "success": True,
-            "message": "Jewelry try-on with inpainting processed successfully",
+            "message": "Jewelry try-on with enhanced masking processed successfully",
             "processing_info": {
                 "jewelry_type": jewelry_type,
                 "size_multiplier": size_multiplier,
@@ -454,7 +456,7 @@ async def process_jewelry_with_inpainting(
                     "path": output_path,
                     "url": f"/api/download/{output_filename}"
                 },
-                "inpaint_enhanced_result": {
+                "enhanced_masking_result": {
                     "filename": enhanced_filename,
                     "path": enhanced_path,
                     "url": f"/api/download/{enhanced_filename}"
@@ -464,9 +466,9 @@ async def process_jewelry_with_inpainting(
             "enhancement_info": enhancement_info
         }
         
-        print(f"SUCCESS: Processing with inpainting completed!")
+        print(f"SUCCESS: Processing with enhanced masking completed!")
         print(f"Original result: {output_path}")
-        print(f"Inpaint enhanced result: {enhanced_path}")
+        print(f"Enhanced masking result: {enhanced_path}")
         
         # Clean up temporary files
         try:
@@ -611,6 +613,110 @@ async def get_supported_jewelry_types():
             "watch": "Wrist watches"
         }
     }
+
+@app.post("/api/process-enhanced")
+async def process_jewelry_enhanced(
+    user_image: UploadFile = File(...),
+    jewel_image: UploadFile = File(...),
+    jewelry_type: str = Form(...),
+    custom_prompt: str = Form(None),
+    enhancement_strength: float = Form(0.7),
+    size_multiplier: float = Form(1.0)
+):
+    """
+    Process jewelry try-on with enhanced pose control and SAM integration
+    """
+    try:
+        # Validate jewelry type
+        if jewelry_type not in jewelry_system.supported_jewelry_types:
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Unsupported jewelry type. Supported types: {jewelry_system.supported_jewelry_types}"
+            )
+        
+        # Validate enhancement strength
+        if not 0.0 <= enhancement_strength <= 1.0:
+            raise HTTPException(
+                status_code=400,
+                detail="Enhancement strength must be between 0.0 and 1.0"
+            )
+        
+        # Generate unique filenames
+        timestamp = int(time.time())
+        user_filename = f"user_{timestamp}_{uuid.uuid4().hex[:8]}.jpg"
+        jewel_filename = f"jewel_{timestamp}_{uuid.uuid4().hex[:8]}.jpg"
+        output_filename = f"result_{timestamp}_enhanced.jpg"
+        
+        # Save uploaded files
+        user_path = os.path.join("images/user", user_filename)
+        jewel_path = os.path.join("images/jewel", jewel_filename)
+        output_path = os.path.join("enhanced_results", output_filename)
+        
+        # Save user image
+        with open(user_path, "wb") as buffer:
+            shutil.copyfileobj(user_image.file, buffer)
+        
+        # Save jewel image
+        with open(jewel_path, "wb") as buffer:
+            shutil.copyfileobj(jewel_image.file, buffer)
+        
+        # Process with enhanced system
+        result_image, processing_info = enhanced_system.process_image_with_enhanced_inpainting(
+            user_path, jewel_path, jewelry_type, output_path,
+            custom_prompt, enhancement_strength, size_multiplier
+        )
+        
+        if result_image is None:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Processing failed: {processing_info.get('error', 'Unknown error')}"
+            )
+        
+        # Get processing capabilities
+        capabilities = enhanced_system.get_processing_capabilities()
+        
+        return {
+            "success": True,
+            "message": "Enhanced jewelry processing completed successfully",
+            "processing_info": processing_info,
+            "capabilities": capabilities,
+            "files": {
+                "enhanced_result": {
+                    "filename": output_filename,
+                    "url": f"/api/download/{output_filename}"
+                }
+            },
+            "input_files": {
+                "user_image": {
+                    "filename": user_filename,
+                    "url": f"/api/download/{user_filename}"
+                },
+                "jewel_image": {
+                    "filename": jewel_filename,
+                    "url": f"/api/download/{jewel_filename}"
+                }
+            }
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Enhanced processing failed: {str(e)}")
+
+@app.get("/api/capabilities")
+async def get_processing_capabilities():
+    """Get information about processing capabilities"""
+    try:
+        capabilities = enhanced_system.get_processing_capabilities()
+        return {
+            "capabilities": capabilities,
+            "enhanced_processing_available": capabilities.get('enhanced_processing', False),
+            "pose_detection_available": capabilities.get('pose_detection', False),
+            "sam_segmentation_available": capabilities.get('sam_segmentation', False),
+            "controlnet_available": capabilities.get('controlnet', False)
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get capabilities: {str(e)}")
 
 @app.delete("/api/cleanup")
 async def cleanup_files():
